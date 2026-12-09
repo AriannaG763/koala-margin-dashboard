@@ -184,7 +184,7 @@
   .bar-chart-country { margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--border); }
   .bar-chart-country:first-child { margin-top: 0; padding-top: 0; border-top: none; }
   .bar-chart-country-title { display: flex; align-items: center; gap: 7px; font-size: 12.5px; font-weight: 700; color: var(--ink-2); margin-bottom: 8px; }
-  .cac-histogram-title { font-size: 10.5px; font-weight: 700; color: var(--ink-muted); text-transform: uppercase; letter-spacing: 0.03em; margin: 10px 0 4px; }
+  .cac-histogram-title { position: sticky; left: 0; width: fit-content; font-size: 10.5px; font-weight: 700; color: var(--ink-muted); text-transform: uppercase; letter-spacing: 0.03em; margin: 10px 0 4px; }
 
   .table-scroll { overflow-x: auto; }
   table { width: 100%; border-collapse: collapse; font-size: 13px; }
@@ -941,9 +941,9 @@
       var dot = g.code ? '<span class="legend-swatch" style="background:' + COUNTRY_COLORS[g.code] + '"></span>' : '';
       return '<div class="bar-chart-country">' +
         '<div class="bar-chart-country-title">' + dot + g.label + '</div>' +
-        '<div class="bar-chart-wrap">' + renderOneBarChart(data, level, g.label) + '</div>' +
+        '<div class="bar-chart-wrap">' + renderOneBarChart(data, level, g.label) +
         '<div class="cac-histogram-title">CAC TikTok</div>' +
-        '<div class="bar-chart-wrap">' + renderCacHistogram(data, level) + '</div>' +
+        renderCacHistogram(data, level) + '</div>' +
         '</div>';
     }).join('');
   }
@@ -1098,7 +1098,7 @@
       });
     }
 
-    return '<svg viewBox="0 0 ' + w + ' ' + h + '" width="' + w + '" height="' + h + '">' + gridlines + bars + pctLabels + targetSvg + lineSvg + dotsSvg + lineSvgRoasMeta + dotsSvgRoasMeta + hoverCols + '</svg>';
+    return '<svg class="bar-chart" viewBox="0 0 ' + w + ' ' + h + '" width="' + w + '" height="' + h + '">' + gridlines + bars + pctLabels + targetSvg + lineSvg + dotsSvg + lineSvgRoasMeta + dotsSvgRoasMeta + hoverCols + '</svg>';
   }
 
   // ---------- Small CAC TikTok trend histogram, one per country group ----------
@@ -1139,7 +1139,7 @@
         '<text x="' + cx + '" y="' + (barTop - 4).toFixed(1) + '" text-anchor="middle" font-size="9" font-weight="700" fill="var(--ch-tiktok)">' + fmtCAC(d.cacTiktok) + '</text>';
     });
 
-    return '<svg viewBox="0 0 ' + w + ' ' + h + '" width="' + w + '" height="' + h + '">' + gridlines + bars + '</svg>';
+    return '<svg class="bar-chart" viewBox="0 0 ' + w + ' ' + h + '" width="' + w + '" height="' + h + '">' + gridlines + bars + '</svg>';
   }
 
   // ---------- Shared rich tooltip (one instance, reused by every chart via event delegation) ----------
