@@ -184,6 +184,7 @@
   .bar-chart-country { margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--border); }
   .bar-chart-country:first-child { margin-top: 0; padding-top: 0; border-top: none; }
   .bar-chart-country-title { display: flex; align-items: center; gap: 7px; font-size: 12.5px; font-weight: 700; color: var(--ink-2); margin-bottom: 8px; }
+  .cac-histogram-title { font-size: 10.5px; font-weight: 700; color: var(--ink-muted); text-transform: uppercase; letter-spacing: 0.03em; margin: 10px 0 4px; }
 
   .table-scroll { overflow-x: auto; }
   table { width: 100%; border-collapse: collapse; font-size: 13px; }
@@ -255,7 +256,6 @@
         <button type="button" class="metric-btn" data-metric="margin">Margine di contribuzione</button>
         <button type="button" class="metric-btn" data-metric="roasMeta">ROAS Meta</button>
         <button type="button" class="metric-btn" data-metric="roasGoogle">ROAS Google</button>
-        <button type="button" class="metric-btn" data-metric="roasTikTok">ROAS TikTok</button>
         <button type="button" class="metric-btn" data-metric="cacTikTok">CAC TikTok</button>
       </div>
       <div class="metric-toggle" id="levelToggle">
@@ -359,7 +359,7 @@
     <div class="panel-head">
       <div>
         <div class="panel-title">Composizione Revenue</div>
-        <div class="panel-note">Periodo selezionato sopra · un grafico per "Tutti i paesi" e uno per ciascun paese · altezza totale della barra = Revenue; al suo interno Spese Ads e Margine di contribuzione, più "Altri costi" (Gross Profit, Shipping, Packaging, Commission Fee, Affiliate Cost) per far tornare esattamente la Revenue · le linee indicano MER e ROAS Meta (scala a destra)</div>
+        <div class="panel-note">Periodo selezionato sopra · un grafico per "Tutti i paesi" e uno per ciascun paese · altezza totale della barra = Revenue; al suo interno Spese Ads e Margine di contribuzione, più "Altri costi" (Gross Profit, Shipping, Packaging, Commission Fee, Affiliate Cost) per far tornare esattamente la Revenue · le linee indicano MER e ROAS Meta (scala a destra) · sotto ogni grafico, l'andamento del CAC TikTok</div>
       </div>
     </div>
     <div class="bar-chart-legend">
@@ -368,6 +368,7 @@
       <div class="legend-row"><span class="legend-swatch" style="background:var(--series-other)"></span><span class="legend-name">Altri costi</span></div>
       <div class="legend-row"><span class="legend-swatch line" style="background:var(--series-mer)"></span><span class="legend-name">MER = Revenue / Spese Ads</span></div>
       <div class="legend-row"><span class="legend-swatch line" style="background:var(--ch-meta)"></span><span class="legend-name">ROAS Meta = Fatturato Meta / Spesa Meta</span></div>
+      <div class="legend-row"><span class="legend-swatch" style="background:var(--ch-tiktok)"></span><span class="legend-name">CAC TikTok = Spesa TikTok / Acquisti TikTok</span></div>
     </div>
     <div id="revenueBarCharts"></div>
     <div id="barChartTooltip" class="chart-tooltip"></div>
@@ -447,11 +448,10 @@
     // vero valore di conversione - mostra sempre "n.d." invece di un fuorviante "0.00x" (che farebbe
     // sembrare Google in perdita, mentre semplicemente non abbiamo ancora il dato).
     roasGoogle: { kind: 'ratio', numIdx: 8, denIdx: 4, label: 'ROAS Google', unavailable: true, unavailableNote: 'In attesa che lo script Google Ads esporti il valore di conversione.' },
-    // unavailable: true perché l'API TikTok non permette di richiedere il valore delle conversioni
-    // insieme alla scomposizione per paese (confermato nella documentazione ufficiale "Supported
-    // metrics for country_code": solo conteggio/costo/percentuale pagamenti, non il valore) - quindi
-    // tiktokConvValue è sempre 0, non un dato mancante temporaneo come per Google.
-    roasTikTok: { kind: 'ratio', numIdx: 9, denIdx: 5, label: 'ROAS TikTok', unavailable: true, unavailableNote: 'L\'API TikTok non fornisce il valore delle conversioni scomposto per paese - solo il totale spesa è disponibile.' },
+    // Niente ROAS TikTok: l'API TikTok non fornisce il fatturato attribuito scomposto per paese
+    // (confermato nella documentazione ufficiale "Supported metrics for country_code" - solo
+    // conteggio/costo/percentuale pagamenti, non il valore). Il conteggio acquisti invece È
+    // disponibile per paese, quindi al suo posto usiamo CAC TikTok (spesa ÷ acquisti).
     // CAC = spesa ÷ numero di acquisti: un rapporto come il ROAS, ma con numeratore/denominatore
     // invertiti (spesa/conteggio invece di fatturato/spesa) e formattato in euro invece che "x".
     // A differenza del fatturato, il conteggio acquisti di TikTok È disponibile per paese.
@@ -635,21 +635,20 @@
   // ---------- Summary cards ----------
   function renderSummary() {
     var rev = 0, meta = 0, google = 0, tiktok = 0, margin = 0;
-    var metaConv = 0, googleConv = 0, tiktokConv = 0;
+    var metaConv = 0, googleConv = 0, tiktokConv = 0, tiktokPurchases = 0;
     var codes = DASH.country === 'ALL' ? countryCodes : [DASH.country];
     codes.forEach(function (code) {
       var rows = byCountry[code] || [];
       rows.forEach(function (r) {
         if (r[0] < DASH.start || r[0] > DASH.end) return;
         rev += r[2]; meta += r[3]; google += r[4]; tiktok += r[5]; margin += r[6];
-        metaConv += r[7]; googleConv += r[8]; tiktokConv += r[9];
+        metaConv += r[7]; googleConv += r[8]; tiktokConv += r[9]; tiktokPurchases += r[10];
       });
     });
     var roasMeta = meta > 0 ? metaConv / meta : null;
     // Sempre "n.d.": il valore di conversione Google non esiste ancora (vedi METRICS.roasGoogle).
     var roasGoogle = null;
-    // Sempre "n.d.": l'API TikTok non fornisce il valore delle conversioni per paese (vedi METRICS.roasTikTok).
-    var roasTiktok = null;
+    var cacTiktok = tiktokPurchases > 0 ? tiktok / tiktokPurchases : null;
     var wrap = document.getElementById('summaryRow');
     wrap.innerHTML =
       '<div class="stat-card"><div class="stat-label">Revenue</div><div class="stat-value">' + fmtEUR(rev) + '</div></div>' +
@@ -659,7 +658,7 @@
       '<div class="stat-card"><div class="stat-label">Margine di contribuzione</div><div class="stat-value' + (margin < 0 ? ' neg' : '') + '">' + fmtEUR(margin) + '</div></div>' +
       '<div class="stat-card"><div class="stat-label">ROAS Meta</div><div class="stat-value">' + fmtRoas(roasMeta) + '</div></div>' +
       '<div class="stat-card"><div class="stat-label">ROAS Google</div><div class="stat-value">' + fmtRoas(roasGoogle) + '</div></div>' +
-      '<div class="stat-card"><div class="stat-label">ROAS TikTok</div><div class="stat-value">' + fmtRoas(roasTiktok) + '</div></div>';
+      '<div class="stat-card"><div class="stat-label">CAC TikTok</div><div class="stat-value">' + fmtCAC(cacTiktok) + '</div></div>';
   }
 
   // ---------- Recap obiettivo mensile (mese corrente, dal giorno 1 all'ultimo giorno con dati completi) ----------
@@ -943,13 +942,15 @@
       return '<div class="bar-chart-country">' +
         '<div class="bar-chart-country-title">' + dot + g.label + '</div>' +
         '<div class="bar-chart-wrap">' + renderOneBarChart(data, level, g.label) + '</div>' +
+        '<div class="cac-histogram-title">CAC TikTok</div>' +
+        '<div class="bar-chart-wrap">' + renderCacHistogram(data, level) + '</div>' +
         '</div>';
     }).join('');
   }
 
   function computeBarChartData(codes, buckets, level) {
     var byBucket = {};
-    buckets.forEach(function (b) { byBucket[b] = { revenue: 0, meta: 0, google: 0, tiktok: 0, margin: 0, metaConv: 0, googleConv: 0, tiktokConv: 0 }; });
+    buckets.forEach(function (b) { byBucket[b] = { revenue: 0, meta: 0, google: 0, tiktok: 0, margin: 0, metaConv: 0, googleConv: 0, tiktokConv: 0, tiktokPurchases: 0 }; });
     codes.forEach(function (code) {
       (byCountry[code] || []).forEach(function (r) {
         if (r[0] < DASH.start || r[0] > DASH.end) return;
@@ -963,6 +964,7 @@
         byBucket[k].metaConv += r[7];
         byBucket[k].googleConv += r[8];
         byBucket[k].tiktokConv += r[9];
+        byBucket[k].tiktokPurchases += r[10];
       });
     });
     return buckets.map(function (b) {
@@ -972,8 +974,8 @@
       var mer = ads > 0 ? e.revenue / ads : null;
       var roasMeta = e.meta > 0 ? e.metaConv / e.meta : null;
       var roasGoogle = null; // vedi METRICS.roasGoogle
-      var roasTiktok = null; // vedi METRICS.roasTikTok
-      return { bucket: b, revenue: e.revenue, meta: e.meta, google: e.google, tiktok: e.tiktok, ads: ads, margin: e.margin, other: other, mer: mer, roasMeta: roasMeta, roasGoogle: roasGoogle, roasTiktok: roasTiktok };
+      var cacTiktok = e.tiktokPurchases > 0 ? e.tiktok / e.tiktokPurchases : null;
+      return { bucket: b, revenue: e.revenue, meta: e.meta, google: e.google, tiktok: e.tiktok, ads: ads, margin: e.margin, other: other, mer: mer, roasMeta: roasMeta, roasGoogle: roasGoogle, cacTiktok: cacTiktok };
     });
   }
 
@@ -1056,7 +1058,7 @@
       var tip = {
         group: groupLabel, label: label, revenue: d.revenue, meta: d.meta, google: d.google,
         tiktok: d.tiktok, margin: d.margin, other: d.other, mer: d.mer,
-        roasMeta: d.roasMeta, roasGoogle: d.roasGoogle, roasTiktok: d.roasTiktok
+        roasMeta: d.roasMeta, roasGoogle: d.roasGoogle, cacTiktok: d.cacTiktok
       };
       hoverCols += '<rect class="hover-col" x="' + (x - gap / 2).toFixed(1) + '" y="' + padT + '" width="' + (barW + gap).toFixed(1) + '" height="' + plotH + '" fill="transparent" pointer-events="all" data-tip="' + JSON.stringify(tip).replace(/"/g, '&quot;') + '"></rect>';
     });
@@ -1099,6 +1101,43 @@
     return '<svg viewBox="0 0 ' + w + ' ' + h + '" width="' + w + '" height="' + h + '">' + gridlines + bars + pctLabels + targetSvg + lineSvg + dotsSvg + lineSvgRoasMeta + dotsSvgRoasMeta + hoverCols + '</svg>';
   }
 
+  // ---------- Small CAC TikTok trend histogram, one per country group ----------
+  function renderCacHistogram(data, level) {
+    var validVals = data.map(function (d) { return d.cacTiktok; }).filter(function (v) { return v !== null; });
+    if (!validVals.length) return '<div class="pie-empty">Nessun acquisto TikTok nel periodo selezionato</div>';
+    var maxVal = Math.max.apply(null, validVals) * 1.15 || 1;
+    var barW = 28, gap = 10, padT = 10, padB = 20, padL = 46, padR = 10, plotH = 70;
+    var w = data.length * (barW + gap) + gap + padL + padR;
+    var h = plotH + padT + padB;
+    var scale = plotH / maxVal;
+    var yBase = padT + plotH;
+    var plotLeft = padL, plotRight = w - padR;
+
+    var NUM_TICKS = 2;
+    var gridlines = '';
+    for (var t = 0; t <= NUM_TICKS; t++) {
+      var frac = t / NUM_TICKS;
+      var y = (yBase - plotH * frac).toFixed(1);
+      gridlines +=
+        '<line x1="' + plotLeft + '" x2="' + plotRight + '" y1="' + y + '" y2="' + y + '" stroke="var(--grid)" stroke-width="1"/>' +
+        '<text x="' + (plotLeft - 6) + '" y="' + (parseFloat(y) + 3).toFixed(1) + '" text-anchor="end" font-size="9" fill="var(--ink-muted)">' + fmtCompactEUR(maxVal * frac) + '</text>';
+    }
+
+    var bars = '';
+    data.forEach(function (d, i) {
+      var x = plotLeft + gap + i * (barW + gap);
+      var cx = x + barW / 2;
+      var label = bucketLabel(d.bucket, level);
+      bars += '<text x="' + cx + '" y="' + (h - 6) + '" text-anchor="middle" font-size="9" fill="var(--ink-muted)">' + label + '</text>';
+      if (d.cacTiktok === null) return;
+      var barH = Math.max(1, d.cacTiktok * scale);
+      bars += '<rect x="' + x + '" y="' + (yBase - barH).toFixed(1) + '" width="' + barW + '" height="' + barH.toFixed(1) + '" fill="var(--ch-tiktok)" rx="2">' +
+        '<title>' + label + ': ' + fmtCAC(d.cacTiktok) + '</title></rect>';
+    });
+
+    return '<svg viewBox="0 0 ' + w + ' ' + h + '" width="' + w + '" height="' + h + '">' + gridlines + bars + '</svg>';
+  }
+
   // ---------- Shared rich tooltip (one instance, reused by every chart via event delegation) ----------
   (function () {
     var tooltipEl = document.getElementById('barChartTooltip');
@@ -1117,7 +1156,7 @@
         row('var(--ch-tiktok)', 'TikTok Ads', fmtEUR(tip.tiktok)) +
         row('var(--ch-meta)', 'ROAS Meta', fmtRoas(tip.roasMeta)) +
         row('var(--ch-google)', 'ROAS Google', 'n.d.') +
-        row('var(--ch-tiktok)', 'ROAS TikTok', 'n.d.') +
+        row('var(--ch-tiktok)', 'CAC TikTok', fmtCAC(tip.cacTiktok)) +
         row('var(--series-other)', 'Altri costi', fmtEUR(tip.other)) +
         row('var(--series-margin)', 'Margine di contribuzione', fmtEUR(tip.margin)) +
         row('var(--series-mer)', 'MER', tip.mer !== null ? tip.mer.toFixed(2) + 'x' : '—');
