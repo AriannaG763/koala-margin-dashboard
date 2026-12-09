@@ -29,17 +29,29 @@ async function main() {
   if (!TOKEN) throw new Error('META_ACCESS_TOKEN is not set');
   const params = {
     level: 'account',
-    fields: 'spend',
+    fields: 'spend,action_values',
     breakdowns: 'country',
     time_increment: '1',
     time_range: JSON.stringify({ since: START_DATE, until: TODAY_ROME }),
     limit: '500',
   };
-  // Row: [date (YYYY-MM-DD), country code ('unknown' when Meta can't attribute it), spend]
+  // Meta reports purchase value under different action_types depending on how the pixel/Conversions
+  // API is set up; try the recommended omnichannel one first, then the plain pixel/generic ones.
+  const PURCHASE_ACTION_TYPES = ['omni_purchase', 'offsite_conversion.fb_pixel_purchase', 'purchase'];
+  function purchaseValue(actionValues) {
+    if (!Array.isArray(actionValues)) return 0;
+    for (const type of PURCHASE_ACTION_TYPES) {
+      const hit = actionValues.find((a) => a.action_type === type);
+      if (hit) return Number(hit.value) || 0;
+    }
+    return 0;
+  }
+  // Row: [date (YYYY-MM-DD), country code ('unknown' when Meta can't attribute it), spend,
+  // revenue (purchase value Meta attributes to the campaign - same figure Ads Manager shows)]
   const rows = [];
   for (;;) {
     const page = await getPage(params);
-    for (const r of page.data) rows.push([r.date_start, r.country, Number(r.spend)]);
+    for (const r of page.data) rows.push([r.date_start, r.country, Number(r.spend), purchaseValue(r.action_values)]);
     const after = page.paging && page.paging.cursors && page.paging.cursors.after;
     if (!page.paging || !page.paging.next || !after) break;
     params.after = after;
