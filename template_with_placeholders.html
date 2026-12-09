@@ -401,7 +401,8 @@
   // metaConvValue, googleConvValue, tiktokConvValue]. Le ultime 3 sono il fatturato che ciascuna
   // piattaforma attribuisce alle proprie campagne (stesso numero che vedi in Ads Manager), usato
   // solo per il ROAS per canale - googleConvValue è sempre 0 finché lo script Google Ads non lo
-  // esporta.
+  // esporta, tiktokConvValue è sempre 0 perché l'API TikTok non lo fornisce scomposto per paese
+  // (vedi METRICS.roasTikTok).
   var daily = __DAILY_JSON__;
 
   document.getElementById('genDate').textContent = '__GEN_DATE__';
@@ -438,8 +439,12 @@
     // unavailable: true perché googleConvValue è sempre 0 finché lo script Google Ads non esporta un
     // vero valore di conversione - mostra sempre "n.d." invece di un fuorviante "0.00x" (che farebbe
     // sembrare Google in perdita, mentre semplicemente non abbiamo ancora il dato).
-    roasGoogle: { kind: 'ratio', numIdx: 8, denIdx: 4, label: 'ROAS Google', unavailable: true },
-    roasTikTok: { kind: 'ratio', numIdx: 9, denIdx: 5, label: 'ROAS TikTok' }
+    roasGoogle: { kind: 'ratio', numIdx: 8, denIdx: 4, label: 'ROAS Google', unavailable: true, unavailableNote: 'In attesa che lo script Google Ads esporti il valore di conversione.' },
+    // unavailable: true perché l'API TikTok non permette di richiedere il valore delle conversioni
+    // insieme alla scomposizione per paese (confermato nella documentazione ufficiale "Supported
+    // metrics for country_code": solo conteggio/costo/percentuale pagamenti, non il valore) - quindi
+    // tiktokConvValue è sempre 0, non un dato mancante temporaneo come per Google.
+    roasTikTok: { kind: 'ratio', numIdx: 9, denIdx: 5, label: 'ROAS TikTok', unavailable: true, unavailableNote: 'L\'API TikTok non fornisce il valore delle conversioni scomposto per paese - solo il totale spesa è disponibile.' }
   };
 
   var DASH = { start: null, end: null, minDate: null, maxDate: null, country: 'ALL', metric: 'revenue', level: 'day' };
@@ -632,7 +637,8 @@
     var roasMeta = meta > 0 ? metaConv / meta : null;
     // Sempre "n.d.": il valore di conversione Google non esiste ancora (vedi METRICS.roasGoogle).
     var roasGoogle = null;
-    var roasTiktok = tiktok > 0 ? tiktokConv / tiktok : null;
+    // Sempre "n.d.": l'API TikTok non fornisce il valore delle conversioni per paese (vedi METRICS.roasTikTok).
+    var roasTiktok = null;
     var wrap = document.getElementById('summaryRow');
     wrap.innerHTML =
       '<div class="stat-card"><div class="stat-label">Revenue</div><div class="stat-value">' + fmtEUR(rev) + '</div></div>' +
@@ -730,7 +736,7 @@
     var codes = DASH.country === 'ALL' ? countryCodes : [DASH.country];
 
     if (isRatio && metric.unavailable) {
-      document.getElementById('mainBody').innerHTML = '<tr><td class="name-col">n.d.</td><td colspan="' + (buckets.length + 1) + '">In attesa che lo script Google Ads esporti il valore di conversione.</td></tr>';
+      document.getElementById('mainBody').innerHTML = '<tr><td class="name-col">n.d.</td><td colspan="' + (buckets.length + 1) + '">' + metric.unavailableNote + '</td></tr>';
       document.getElementById('tableCount').textContent = 'Dato non ancora disponibile';
       return;
     }
@@ -952,8 +958,8 @@
       var other = Math.max(0, e.revenue - ads - e.margin);
       var mer = ads > 0 ? e.revenue / ads : null;
       var roasMeta = e.meta > 0 ? e.metaConv / e.meta : null;
-      var roasGoogle = e.google > 0 ? e.googleConv / e.google : null;
-      var roasTiktok = e.tiktok > 0 ? e.tiktokConv / e.tiktok : null;
+      var roasGoogle = null; // vedi METRICS.roasGoogle
+      var roasTiktok = null; // vedi METRICS.roasTikTok
       return { bucket: b, revenue: e.revenue, meta: e.meta, google: e.google, tiktok: e.tiktok, ads: ads, margin: e.margin, other: other, mer: mer, roasMeta: roasMeta, roasGoogle: roasGoogle, roasTiktok: roasTiktok };
     });
   }
@@ -1084,7 +1090,7 @@
         row('var(--ch-tiktok)', 'TikTok Ads', fmtEUR(tip.tiktok)) +
         row('var(--ch-meta)', 'ROAS Meta', fmtRoas(tip.roasMeta)) +
         row('var(--ch-google)', 'ROAS Google', 'n.d.') +
-        row('var(--ch-tiktok)', 'ROAS TikTok', fmtRoas(tip.roasTiktok)) +
+        row('var(--ch-tiktok)', 'ROAS TikTok', 'n.d.') +
         row('var(--series-other)', 'Altri costi', fmtEUR(tip.other)) +
         row('var(--series-margin)', 'Margine di contribuzione', fmtEUR(tip.margin)) +
         row('var(--series-mer)', 'MER', tip.mer !== null ? tip.mer.toFixed(2) + 'x' : '—');
