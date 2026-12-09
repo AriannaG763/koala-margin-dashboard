@@ -37,11 +37,11 @@ async function getPage(startDate, endDate, page) {
     report_type: 'AUDIENCE',
     data_level: 'AUCTION_ADVERTISER',
     dimensions: JSON.stringify(['stat_time_day', 'country_code']),
-    // total_complete_payment_rate is misleadingly named: despite "rate" it's the summed value of
-    // attributed purchases (confirmed against third-party API references, not official TikTok docs -
-    // if this turns out wrong the whole request errors and aggregate.js falls back to stale figures,
-    // it won't silently show a wrong number).
-    metrics: JSON.stringify(['spend', 'total_complete_payment_rate']),
+    // Purchase value (total_complete_payment_rate, confirmed in TikTok's official "Supported metrics
+    // for country_code" reference) is NOT in the metric list allowed together with the country_code
+    // dimension - only count/cost/rate are. So this call stays spend-only; revenue is always 0 here
+    // (see the ROAS TikTok "unavailable" note in the dashboard template).
+    metrics: JSON.stringify(['spend']),
     start_date: startDate,
     end_date: endDate,
     page: String(page),
@@ -72,7 +72,7 @@ async function main() {
         const date = item.dimensions.stat_time_day.slice(0, 10);
         const code = item.dimensions.country_code;
         const country = code && code !== 'None' ? code : 'unknown';
-        rows.push([date, country, Number(item.metrics.spend), Number(item.metrics.total_complete_payment_rate) || 0]);
+        rows.push([date, country, Number(item.metrics.spend), 0]);
       }
       totalPage = data.page_info.total_page;
       page++;
