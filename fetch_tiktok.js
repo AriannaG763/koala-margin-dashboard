@@ -1,7 +1,11 @@
-// Fetches daily TikTok Ads spend by country from the Marketing API's Audience Report
-// (report_type=AUDIENCE, data_level=AUCTION_ADVERTISER, dimensions=[stat_time_day,country_code]),
-// mirroring fetch_meta.js's approach for Meta. The API caps any single request using
-// stat_time_day to a 30-day span, so the full range is fetched in 30-day chunks.
+// Fetches daily TikTok Ads spend (+ purchase count) by country from the Marketing API's Basic
+// Report (report_type=BASIC, data_level=AUCTION_ADVERTISER, dimensions=[stat_time_day,country_code]).
+// Switched from report_type=AUDIENCE: that report type rejects complete_payment (error 40002,
+// confirmed against the live API) even though TikTok's own "Supported metrics for country_code"
+// reference lists it as valid - that reference is specifically for Basic Reports, not Audience
+// Reports, and the two report types don't support the same metric set for this dimension.
+// The API caps any single request using stat_time_day to a 30-day span, so the full range is
+// fetched in 30-day chunks.
 // Run: TIKTOK_ACCESS_TOKEN=... node fetch_tiktok.js <out_json>
 const fs = require('fs');
 
@@ -34,7 +38,7 @@ function dateChunks(start, end, spanDays) {
 async function getPage(startDate, endDate, page) {
   const params = new URLSearchParams({
     advertiser_id: ADVERTISER_ID,
-    report_type: 'AUDIENCE',
+    report_type: 'BASIC',
     data_level: 'AUCTION_ADVERTISER',
     dimensions: JSON.stringify(['stat_time_day', 'country_code']),
     // Purchase value (total_complete_payment_rate, confirmed in TikTok's official "Supported metrics
