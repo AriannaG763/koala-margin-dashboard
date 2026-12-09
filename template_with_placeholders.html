@@ -358,7 +358,7 @@
     <div class="panel-head">
       <div>
         <div class="panel-title">Composizione Revenue</div>
-        <div class="panel-note">Periodo selezionato sopra · un grafico per "Tutti i paesi" e uno per ciascun paese · altezza totale della barra = Revenue; al suo interno Spese Ads e Margine di contribuzione, più "Altri costi" (Gross Profit, Shipping, Packaging, Commission Fee, Affiliate Cost) per far tornare esattamente la Revenue · la linea indica il MER (Revenue / Spese Ads)</div>
+        <div class="panel-note">Periodo selezionato sopra · un grafico per "Tutti i paesi" e uno per ciascun paese · altezza totale della barra = Revenue; al suo interno Spese Ads e Margine di contribuzione, più "Altri costi" (Gross Profit, Shipping, Packaging, Commission Fee, Affiliate Cost) per far tornare esattamente la Revenue · le linee indicano MER e ROAS Meta (scala a destra)</div>
       </div>
     </div>
     <div class="bar-chart-legend">
@@ -366,6 +366,7 @@
       <div class="legend-row"><span class="legend-swatch" style="background:var(--series-margin)"></span><span class="legend-name">Margine di contribuzione</span></div>
       <div class="legend-row"><span class="legend-swatch" style="background:var(--series-other)"></span><span class="legend-name">Altri costi</span></div>
       <div class="legend-row"><span class="legend-swatch line" style="background:var(--series-mer)"></span><span class="legend-name">MER = Revenue / Spese Ads</span></div>
+      <div class="legend-row"><span class="legend-swatch line" style="background:var(--ch-meta)"></span><span class="legend-name">ROAS Meta = Fatturato Meta / Spesa Meta</span></div>
     </div>
     <div id="revenueBarCharts"></div>
     <div id="barChartTooltip" class="chart-tooltip"></div>
@@ -972,7 +973,11 @@
   function renderOneBarChart(data, level, groupLabel) {
     var maxRevenue = Math.max.apply(null, data.map(function (d) { return d.revenue; })) || 1;
     var validMers = data.map(function (d) { return d.mer; }).filter(function (m) { return m !== null; });
-    var maxMer = (validMers.length ? Math.max.apply(null, validMers) : 1) * 1.15 || 1;
+    var validRoasMeta = data.map(function (d) { return d.roasMeta; }).filter(function (m) { return m !== null; });
+    // MER e ROAS Meta sono entrambi rapporti fatturato/spesa espressi in "x": condividono lo stesso
+    // asse destro, quindi il massimo deve coprire entrambe le serie.
+    var validRatios = validMers.concat(validRoasMeta);
+    var maxMer = (validRatios.length ? Math.max.apply(null, validRatios) : 1) * 1.15 || 1;
     var barW = 38, gap = 14, padT = 20, padB = 26, padL = 46, padR = 40, plotH = 210;
     var w = data.length * (barW + gap) + gap + padL + padR;
     var h = plotH + padT + padB;
@@ -995,13 +1000,14 @@
       gridlines +=
         '<line x1="' + plotLeft + '" x2="' + plotRight + '" y1="' + y + '" y2="' + y + '" stroke="var(--grid)" stroke-width="1"/>' +
         '<text x="' + (plotLeft - 6) + '" y="' + (parseFloat(y) + 3).toFixed(1) + '" text-anchor="end" font-size="9" fill="var(--ink-muted)">' + fmtCompactEUR(revVal) + '</text>' +
-        '<text x="' + (plotRight + 6) + '" y="' + (parseFloat(y) + 3).toFixed(1) + '" text-anchor="start" font-size="9" fill="var(--series-mer)">' + merVal.toFixed(1) + 'x</text>';
+        '<text x="' + (plotRight + 6) + '" y="' + (parseFloat(y) + 3).toFixed(1) + '" text-anchor="start" font-size="9" fill="var(--ink-muted)">' + merVal.toFixed(1) + 'x</text>';
     }
 
     var bars = '';
     var pctLabels = '';
     var hoverCols = '';
     var points = [];
+    var pointsRoasMeta = [];
     data.forEach(function (d, i) {
       var x = plotLeft + gap + i * (barW + gap);
       var cx = x + barW / 2;
@@ -1031,6 +1037,9 @@
       if (d.mer !== null) {
         points.push({ x: cx, y: yBase - d.mer * merScale, mer: d.mer, label: label });
       }
+      if (d.roasMeta !== null) {
+        pointsRoasMeta.push({ x: cx, y: yBase - d.roasMeta * merScale, roasMeta: d.roasMeta, label: label });
+      }
 
       var tip = {
         group: groupLabel, label: label, revenue: d.revenue, meta: d.meta, google: d.google,
@@ -1044,6 +1053,12 @@
     var lineSvg = points.length > 1 ? '<path d="' + linePath + '" fill="none" stroke="var(--series-mer)" stroke-width="2"/>' : '';
     var dotsSvg = points.map(function (p) {
       return '<circle cx="' + p.x.toFixed(1) + '" cy="' + p.y.toFixed(1) + '" r="3" fill="var(--series-mer)"/>';
+    }).join('');
+
+    var linePathRoasMeta = pointsRoasMeta.map(function (p, i) { return (i === 0 ? 'M' : 'L') + p.x.toFixed(1) + ',' + p.y.toFixed(1); }).join(' ');
+    var lineSvgRoasMeta = pointsRoasMeta.length > 1 ? '<path d="' + linePathRoasMeta + '" fill="none" stroke="var(--ch-meta)" stroke-width="2"/>' : '';
+    var dotsSvgRoasMeta = pointsRoasMeta.map(function (p) {
+      return '<circle cx="' + p.x.toFixed(1) + '" cy="' + p.y.toFixed(1) + '" r="3" fill="var(--ch-meta)"/>';
     }).join('');
 
     var targetSvg = '';
@@ -1069,7 +1084,7 @@
       });
     }
 
-    return '<svg viewBox="0 0 ' + w + ' ' + h + '" width="' + w + '" height="' + h + '">' + gridlines + bars + pctLabels + targetSvg + lineSvg + dotsSvg + hoverCols + '</svg>';
+    return '<svg viewBox="0 0 ' + w + ' ' + h + '" width="' + w + '" height="' + h + '">' + gridlines + bars + pctLabels + targetSvg + lineSvg + dotsSvg + lineSvgRoasMeta + dotsSvgRoasMeta + hoverCols + '</svg>';
   }
 
   // ---------- Shared rich tooltip (one instance, reused by every chart via event delegation) ----------
