@@ -256,6 +256,7 @@
         <button type="button" class="metric-btn" data-metric="roasMeta">ROAS Meta</button>
         <button type="button" class="metric-btn" data-metric="roasGoogle">ROAS Google</button>
         <button type="button" class="metric-btn" data-metric="roasTikTok">ROAS TikTok</button>
+        <button type="button" class="metric-btn" data-metric="cacTikTok">CAC TikTok</button>
       </div>
       <div class="metric-toggle" id="levelToggle">
         <button type="button" class="metric-btn active" data-level="day">Giornaliero</button>
@@ -387,6 +388,9 @@
   };
   var fmtInt = function (n) { return new Intl.NumberFormat('it-IT').format(n); };
   var fmtRoas = function (v) { return v === null ? '—' : v.toFixed(2) + 'x'; };
+  var fmtCAC = function (v) { return v === null ? '—' : fmtEUR(v, 2); };
+  // Entry point used by every ratio cell: sceglie il formato in base a metric.unit ('x' = ROAS, default; 'currency' = CAC).
+  var fmtRatioMetric = function (v, metric) { return metric.unit === 'currency' ? fmtCAC(v) : fmtRoas(v); };
 
   var COUNTRY_NAMES = {
     IT: 'Italia', DE_AT: 'Germania + Austria', ES: 'Spagna', FR: 'Francia', OTHER: 'Altri paesi'
@@ -399,11 +403,13 @@
   function countryName(code) { return COUNTRY_NAMES[code] || code; }
 
   // Row: [date, countryBucket, revenue, budgetMeta, budgetGoogle, budgetTikTok, margin,
-  // metaConvValue, googleConvValue, tiktokConvValue]. Le ultime 3 sono il fatturato che ciascuna
-  // piattaforma attribuisce alle proprie campagne (stesso numero che vedi in Ads Manager), usato
-  // solo per il ROAS per canale - googleConvValue è sempre 0 finché lo script Google Ads non lo
-  // esporta, tiktokConvValue è sempre 0 perché l'API TikTok non lo fornisce scomposto per paese
-  // (vedi METRICS.roasTikTok).
+  // metaConvValue, googleConvValue, tiktokConvValue, tiktokPurchases]. metaConvValue/googleConvValue/
+  // tiktokConvValue sono il fatturato che ciascuna piattaforma attribuisce alle proprie campagne
+  // (stesso numero che vedi in Ads Manager), usato solo per il ROAS per canale - googleConvValue è
+  // sempre 0 finché lo script Google Ads non lo esporta, tiktokConvValue è sempre 0 perché l'API
+  // TikTok non lo fornisce scomposto per paese (vedi METRICS.roasTikTok). tiktokPurchases è il
+  // conteggio di acquisti attribuiti da TikTok (questo invece È disponibile per paese), usato per CAC
+  // TikTok.
   var daily = __DAILY_JSON__;
 
   document.getElementById('genDate').textContent = '__GEN_DATE__';
@@ -445,7 +451,11 @@
     // insieme alla scomposizione per paese (confermato nella documentazione ufficiale "Supported
     // metrics for country_code": solo conteggio/costo/percentuale pagamenti, non il valore) - quindi
     // tiktokConvValue è sempre 0, non un dato mancante temporaneo come per Google.
-    roasTikTok: { kind: 'ratio', numIdx: 9, denIdx: 5, label: 'ROAS TikTok', unavailable: true, unavailableNote: 'L\'API TikTok non fornisce il valore delle conversioni scomposto per paese - solo il totale spesa è disponibile.' }
+    roasTikTok: { kind: 'ratio', numIdx: 9, denIdx: 5, label: 'ROAS TikTok', unavailable: true, unavailableNote: 'L\'API TikTok non fornisce il valore delle conversioni scomposto per paese - solo il totale spesa è disponibile.' },
+    // CAC = spesa ÷ numero di acquisti: un rapporto come il ROAS, ma con numeratore/denominatore
+    // invertiti (spesa/conteggio invece di fatturato/spesa) e formattato in euro invece che "x".
+    // A differenza del fatturato, il conteggio acquisti di TikTok È disponibile per paese.
+    cacTikTok: { kind: 'ratio', numIdx: 5, denIdx: 10, label: 'CAC TikTok', unit: 'currency' }
   };
 
   var DASH = { start: null, end: null, minDate: null, maxDate: null, country: 'ALL', metric: 'revenue', level: 'day' };
@@ -708,8 +718,8 @@
     return '<td class="' + cls + '">' + fmtEUR(val) + '</td>';
   }
 
-  function cellHtmlRatio(val) { return '<td class="date-col">' + fmtRoas(val) + '</td>'; }
-  function totalCellHtmlRatio(val) { return '<td class="total-col">' + fmtRoas(val) + '</td>'; }
+  function cellHtmlRatio(val, metric) { return '<td class="date-col">' + fmtRatioMetric(val, metric) + '</td>'; }
+  function totalCellHtmlRatio(val, metric) { return '<td class="total-col">' + fmtRatioMetric(val, metric) + '</td>'; }
 
   function renderTable() {
     var metric = METRICS[DASH.metric];
@@ -717,9 +727,11 @@
     var level = DASH.level;
     var buckets = bucketRangeList(DASH.start, DASH.end, level);
     document.getElementById('tableTitle').textContent = metric.label + ' ' + LEVEL_ADJECTIVE[level] + ' per paese';
-    document.getElementById('tableNote').textContent = isRatio
-      ? 'Riga "Totale" = ROAS di tutti i paesi per ' + LEVEL_DEMONSTRATIVE[level] + ' (fatturato attribuito dalla piattaforma ÷ spesa) · colonna "Totale periodo" = ROAS sul periodo selezionato'
-      : 'Riga "Totale" = somma di tutti i paesi per ' + LEVEL_DEMONSTRATIVE[level] + ' · colonna "Totale periodo" = somma sul periodo selezionato';
+    document.getElementById('tableNote').textContent = !isRatio
+      ? 'Riga "Totale" = somma di tutti i paesi per ' + LEVEL_DEMONSTRATIVE[level] + ' · colonna "Totale periodo" = somma sul periodo selezionato'
+      : metric.unit === 'currency'
+      ? 'Riga "Totale" = CAC di tutti i paesi per ' + LEVEL_DEMONSTRATIVE[level] + ' (spesa ÷ numero di acquisti) · colonna "Totale periodo" = CAC sul periodo selezionato'
+      : 'Riga "Totale" = ROAS di tutti i paesi per ' + LEVEL_DEMONSTRATIVE[level] + ' (fatturato attribuito dalla piattaforma ÷ spesa) · colonna "Totale periodo" = ROAS sul periodo selezionato';
 
     var headRow = document.getElementById('mainHeadRow');
     Array.prototype.slice.call(headRow.querySelectorAll('.date-col, .total-col')).forEach(function (th) { th.remove(); });
@@ -778,11 +790,11 @@
       htmlR += '<tr class="row-total"><td class="name-col">Totale</td>';
       var periodParts = { num: 0, den: 0 };
       buckets.forEach(function (b) {
-        htmlR += cellHtmlRatio(ratioOf(totalPartsByBucket[b]));
+        htmlR += cellHtmlRatio(ratioOf(totalPartsByBucket[b]), metric);
         periodParts.num += totalPartsByBucket[b].num;
         periodParts.den += totalPartsByBucket[b].den;
       });
-      htmlR += totalCellHtmlRatio(ratioOf(periodParts));
+      htmlR += totalCellHtmlRatio(ratioOf(periodParts), metric);
       htmlR += '</tr>';
 
       visibleCodesR.forEach(function (code) {
@@ -790,10 +802,10 @@
         var rowParts = { num: 0, den: 0 };
         buckets.forEach(function (b) {
           var p = partsByBucketPerCountry[code][b] || { num: 0, den: 0 };
-          htmlR += cellHtmlRatio(ratioOf(p));
+          htmlR += cellHtmlRatio(ratioOf(p), metric);
           rowParts.num += p.num; rowParts.den += p.den;
         });
-        htmlR += totalCellHtmlRatio(ratioOf(rowParts));
+        htmlR += totalCellHtmlRatio(ratioOf(rowParts), metric);
         htmlR += '</tr>';
       });
 
