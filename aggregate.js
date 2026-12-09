@@ -1,7 +1,9 @@
 // Aggregates the 3 Google Sheet CSV exports plus the Meta Ads and TikTok Ads API JSON (from
 // fetch_meta.js / fetch_tiktok.js) into the compact JSON array the dashboard template needs:
 // one row per (date, countryBucket) from 2026-01-01 onward with Revenue, Budget Meta, Budget
-// Google, Budget TikTok and Margine di contribuzione.
+// Google, Budget TikTok, Margine di contribuzione, and the purchase value Meta/Google/TikTok each
+// attribute to their own campaigns (used only for the per-channel ROAS table; Google's is always 0
+// until its script exports one).
 // Countries are grouped into IT, DE_AT, ES, FR, OTHER.
 // Run: node aggregate.js <sales_csv> <meta_json> <affiliate_csv> <google_ads_csv> <tiktok_json> <out_dir> [previous_dashboard_html]
 const fs = require('fs');
@@ -115,18 +117,22 @@ let salesLast = '';
 }
 
 // ---------- Meta Ads: Marketing API JSON from fetch_meta.js ----------
-// Rows: [date (YYYY-MM-DD), country code ('unknown' when Meta can't attribute it), spend],
-// or {error} when the API call failed - then reuse the Meta figures of the last deployed dashboard.
+// Rows: [date (YYYY-MM-DD), country code ('unknown' when Meta can't attribute it), spend, revenue
+// (purchase value Meta attributes to its own campaigns)], or {error} when the API call failed - then
+// reuse the Meta figures of the last deployed dashboard.
 const metaAgg = new Map();
 let metaLast = '';
 let metaError = null;
 {
   const meta = JSON.parse(fs.readFileSync(metaJsonPath, 'utf8'));
   if (Array.isArray(meta)) {
-    for (const [iso, country, spend] of meta) {
+    for (const [iso, country, spend, revenue] of meta) {
       if (iso < START_DATE || iso >= TODAY_ROME) continue;
       const k = keyOf(iso, country !== 'unknown' ? country : 'ND');
-      metaAgg.set(k, (metaAgg.get(k) || 0) + spend);
+      let e = metaAgg.get(k);
+      if (!e) { e = { spend: 0, revenue: 0 }; metaAgg.set(k, e); }
+      e.spend += spend;
+      e.revenue += revenue || 0;
     }
     // Fetched live, so it's complete through yesterday even if yesterday had no spend at all.
     metaLast = YESTERDAY_ROME;
@@ -135,26 +141,31 @@ let metaError = null;
     const prevHtml = previousHtmlPath && fs.existsSync(previousHtmlPath) ? fs.readFileSync(previousHtmlPath, 'utf8') : '';
     const m = /var daily = (\[\[.*?\]\]);/s.exec(prevHtml);
     if (!m) throw new Error(`Meta API failed (${metaError}) and there is no previous dashboard data to fall back on`);
-    for (const [date, bucket, , budgetMeta] of JSON.parse(m[1])) {
-      metaAgg.set(date + '|' + bucket, budgetMeta);
+    for (const row of JSON.parse(m[1])) {
+      const [date, bucket, , budgetMeta] = row;
+      metaAgg.set(date + '|' + bucket, { spend: budgetMeta, revenue: row[7] || 0 });
       if (date > metaLast) metaLast = date;
     }
   }
 }
 
 // ---------- TikTok Ads: Marketing API JSON from fetch_tiktok.js ----------
-// Rows: [date (YYYY-MM-DD), country code ('unknown' when TikTok can't attribute it), spend],
-// or {error} when the API call failed - then reuse the TikTok figures of the last deployed dashboard.
+// Rows: [date (YYYY-MM-DD), country code ('unknown' when TikTok can't attribute it), spend, revenue
+// (purchase value TikTok attributes to its own campaigns)], or {error} when the API call failed -
+// then reuse the TikTok figures of the last deployed dashboard.
 const tiktokAgg = new Map();
 let tiktokLast = '';
 let tiktokError = null;
 {
   const tiktok = JSON.parse(fs.readFileSync(tiktokJsonPath, 'utf8'));
   if (Array.isArray(tiktok)) {
-    for (const [iso, country, spend] of tiktok) {
+    for (const [iso, country, spend, revenue] of tiktok) {
       if (iso < START_DATE || iso >= TODAY_ROME) continue;
       const k = keyOf(iso, country !== 'unknown' ? country : 'ND');
-      tiktokAgg.set(k, (tiktokAgg.get(k) || 0) + spend);
+      let e = tiktokAgg.get(k);
+      if (!e) { e = { spend: 0, revenue: 0 }; tiktokAgg.set(k, e); }
+      e.spend += spend;
+      e.revenue += revenue || 0;
     }
     // Fetched live, so it's complete through yesterday even if yesterday had no spend at all.
     tiktokLast = YESTERDAY_ROME;
@@ -163,8 +174,9 @@ let tiktokError = null;
     const prevHtml = previousHtmlPath && fs.existsSync(previousHtmlPath) ? fs.readFileSync(previousHtmlPath, 'utf8') : '';
     const m = /var daily = (\[\[.*?\]\]);/s.exec(prevHtml);
     if (!m) throw new Error(`TikTok API failed (${tiktokError}) and there is no previous dashboard data to fall back on`);
-    for (const [date, bucket, , , , budgetTikTok] of JSON.parse(m[1])) {
-      tiktokAgg.set(date + '|' + bucket, budgetTikTok);
+    for (const row of JSON.parse(m[1])) {
+      const [date, bucket, , , , budgetTikTok] = row;
+      tiktokAgg.set(date + '|' + bucket, { spend: budgetTikTok, revenue: row[9] || 0 });
       if (date > tiktokLast) tiktokLast = date;
     }
   }
@@ -215,14 +227,20 @@ const daily = [];
 allKeys.forEach((k) => {
   const [date, bucket] = k.split('|');
   const s = salesAgg.get(k) || { revenue: 0, grossProfit: 0, shipping: 0, packaging: 0, commissionRaw: 0 };
-  const metaAds = metaAgg.get(k) || 0;
+  const metaEntry = metaAgg.get(k) || { spend: 0, revenue: 0 };
+  const tiktokEntry = tiktokAgg.get(k) || { spend: 0, revenue: 0 };
+  const metaAds = metaEntry.spend;
   const googleAds = googleAdsAgg.get(k) || 0;
-  const tiktokAds = tiktokAgg.get(k) || 0;
+  const tiktokAds = tiktokEntry.spend;
   const affiliateFee = affiliateAgg.get(k) || 0;
   const commission = s.commissionRaw * 1.1;
   const margin = s.grossProfit - s.shipping - s.packaging - commission - metaAds - googleAds - tiktokAds - affiliateFee;
-  // Row: [date, countryBucket, revenue, budgetMeta, budgetGoogle, budgetTikTok, margin]
-  daily.push([date, bucket, round2(s.revenue), round2(metaAds), round2(googleAds), round2(tiktokAds), round2(margin)]);
+  // googleConvValue is always 0 for now: the Google Ads Script tab doesn't export an attributed
+  // conversion value yet, only cost - ROAS Google will show "—" until that's added.
+  const googleConvValue = 0;
+  // Row: [date, countryBucket, revenue, budgetMeta, budgetGoogle, budgetTikTok, margin,
+  // metaConvValue, googleConvValue, tiktokConvValue]
+  daily.push([date, bucket, round2(s.revenue), round2(metaAds), round2(googleAds), round2(tiktokAds), round2(margin), round2(metaEntry.revenue), round2(googleConvValue), round2(tiktokEntry.revenue)]);
 });
 
 daily.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0));
