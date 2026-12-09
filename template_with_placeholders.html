@@ -253,6 +253,9 @@
         <button type="button" class="metric-btn" data-metric="budgetGoogle">Budget Google</button>
         <button type="button" class="metric-btn" data-metric="budgetTikTok">Budget TikTok</button>
         <button type="button" class="metric-btn" data-metric="margin">Margine di contribuzione</button>
+        <button type="button" class="metric-btn" data-metric="roasMeta">ROAS Meta</button>
+        <button type="button" class="metric-btn" data-metric="roasGoogle">ROAS Google</button>
+        <button type="button" class="metric-btn" data-metric="roasTikTok">ROAS TikTok</button>
       </div>
       <div class="metric-toggle" id="levelToggle">
         <button type="button" class="metric-btn active" data-level="day">Giornaliero</button>
@@ -382,6 +385,7 @@
     return new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR', minimumFractionDigits: decimals === undefined ? 0 : decimals, maximumFractionDigits: decimals === undefined ? 0 : decimals }).format(n);
   };
   var fmtInt = function (n) { return new Intl.NumberFormat('it-IT').format(n); };
+  var fmtRoas = function (v) { return v === null ? '—' : v.toFixed(2) + 'x'; };
 
   var COUNTRY_NAMES = {
     IT: 'Italia', DE_AT: 'Germania + Austria', ES: 'Spagna', FR: 'Francia', OTHER: 'Altri paesi'
@@ -393,7 +397,11 @@
   var LEGEND_LABELS = { IT: 'IT', DE_AT: 'DE+AT', ES: 'ES', FR: 'FR', OTHER: 'Altri' };
   function countryName(code) { return COUNTRY_NAMES[code] || code; }
 
-  // Row: [date, countryBucket, revenue, budgetMeta, budgetGoogle, margin]
+  // Row: [date, countryBucket, revenue, budgetMeta, budgetGoogle, budgetTikTok, margin,
+  // metaConvValue, googleConvValue, tiktokConvValue]. Le ultime 3 sono il fatturato che ciascuna
+  // piattaforma attribuisce alle proprie campagne (stesso numero che vedi in Ads Manager), usato
+  // solo per il ROAS per canale - googleConvValue è sempre 0 finché lo script Google Ads non lo
+  // esporta.
   var daily = __DAILY_JSON__;
 
   document.getElementById('genDate').textContent = '__GEN_DATE__';
@@ -422,7 +430,16 @@
     budgetMeta: { idx: 3, label: 'Budget Meta' },
     budgetGoogle: { idx: 4, label: 'Budget Google' },
     budgetTikTok: { idx: 5, label: 'Budget TikTok' },
-    margin: { idx: 6, label: 'Margine di contribuzione' }
+    margin: { idx: 6, label: 'Margine di contribuzione' },
+    // ROAS = fatturato attribuito dalla piattaforma ÷ spesa: un rapporto, non una somma. Si calcola
+    // sommando numeratore e denominatore separatamente a ogni livello (cella/riga/totale) e dividendo
+    // alla fine - fare la media dei ROAS giornalieri darebbe un numero sbagliato.
+    roasMeta: { kind: 'ratio', numIdx: 7, denIdx: 3, label: 'ROAS Meta' },
+    // unavailable: true perché googleConvValue è sempre 0 finché lo script Google Ads non esporta un
+    // vero valore di conversione - mostra sempre "n.d." invece di un fuorviante "0.00x" (che farebbe
+    // sembrare Google in perdita, mentre semplicemente non abbiamo ancora il dato).
+    roasGoogle: { kind: 'ratio', numIdx: 8, denIdx: 4, label: 'ROAS Google', unavailable: true },
+    roasTikTok: { kind: 'ratio', numIdx: 9, denIdx: 5, label: 'ROAS TikTok' }
   };
 
   var DASH = { start: null, end: null, minDate: null, maxDate: null, country: 'ALL', metric: 'revenue', level: 'day' };
@@ -602,21 +619,30 @@
   // ---------- Summary cards ----------
   function renderSummary() {
     var rev = 0, meta = 0, google = 0, tiktok = 0, margin = 0;
+    var metaConv = 0, googleConv = 0, tiktokConv = 0;
     var codes = DASH.country === 'ALL' ? countryCodes : [DASH.country];
     codes.forEach(function (code) {
       var rows = byCountry[code] || [];
       rows.forEach(function (r) {
         if (r[0] < DASH.start || r[0] > DASH.end) return;
         rev += r[2]; meta += r[3]; google += r[4]; tiktok += r[5]; margin += r[6];
+        metaConv += r[7]; googleConv += r[8]; tiktokConv += r[9];
       });
     });
+    var roasMeta = meta > 0 ? metaConv / meta : null;
+    // Sempre "n.d.": il valore di conversione Google non esiste ancora (vedi METRICS.roasGoogle).
+    var roasGoogle = null;
+    var roasTiktok = tiktok > 0 ? tiktokConv / tiktok : null;
     var wrap = document.getElementById('summaryRow');
     wrap.innerHTML =
       '<div class="stat-card"><div class="stat-label">Revenue</div><div class="stat-value">' + fmtEUR(rev) + '</div></div>' +
       '<div class="stat-card"><div class="stat-label">Budget Meta</div><div class="stat-value">' + fmtEUR(meta) + '</div></div>' +
       '<div class="stat-card"><div class="stat-label">Budget Google</div><div class="stat-value">' + fmtEUR(google) + '</div></div>' +
       '<div class="stat-card"><div class="stat-label">Budget TikTok</div><div class="stat-value">' + fmtEUR(tiktok) + '</div></div>' +
-      '<div class="stat-card"><div class="stat-label">Margine di contribuzione</div><div class="stat-value' + (margin < 0 ? ' neg' : '') + '">' + fmtEUR(margin) + '</div></div>';
+      '<div class="stat-card"><div class="stat-label">Margine di contribuzione</div><div class="stat-value' + (margin < 0 ? ' neg' : '') + '">' + fmtEUR(margin) + '</div></div>' +
+      '<div class="stat-card"><div class="stat-label">ROAS Meta</div><div class="stat-value">' + fmtRoas(roasMeta) + '</div></div>' +
+      '<div class="stat-card"><div class="stat-label">ROAS Google</div><div class="stat-value">' + fmtRoas(roasGoogle) + '</div></div>' +
+      '<div class="stat-card"><div class="stat-label">ROAS TikTok</div><div class="stat-value">' + fmtRoas(roasTiktok) + '</div></div>';
   }
 
   // ---------- Recap obiettivo mensile (mese corrente, dal giorno 1 all'ultimo giorno con dati completi) ----------
@@ -675,12 +701,18 @@
     return '<td class="' + cls + '">' + fmtEUR(val) + '</td>';
   }
 
+  function cellHtmlRatio(val) { return '<td class="date-col">' + fmtRoas(val) + '</td>'; }
+  function totalCellHtmlRatio(val) { return '<td class="total-col">' + fmtRoas(val) + '</td>'; }
+
   function renderTable() {
-    var metricIdx = METRICS[DASH.metric].idx;
+    var metric = METRICS[DASH.metric];
+    var isRatio = metric.kind === 'ratio';
     var level = DASH.level;
     var buckets = bucketRangeList(DASH.start, DASH.end, level);
-    document.getElementById('tableTitle').textContent = METRICS[DASH.metric].label + ' ' + LEVEL_ADJECTIVE[level] + ' per paese';
-    document.getElementById('tableNote').textContent = 'Riga "Totale" = somma di tutti i paesi per ' + LEVEL_DEMONSTRATIVE[level] + ' · colonna "Totale periodo" = somma sul periodo selezionato';
+    document.getElementById('tableTitle').textContent = metric.label + ' ' + LEVEL_ADJECTIVE[level] + ' per paese';
+    document.getElementById('tableNote').textContent = isRatio
+      ? 'Riga "Totale" = ROAS di tutti i paesi per ' + LEVEL_DEMONSTRATIVE[level] + ' (fatturato attribuito dalla piattaforma ÷ spesa) · colonna "Totale periodo" = ROAS sul periodo selezionato'
+      : 'Riga "Totale" = somma di tutti i paesi per ' + LEVEL_DEMONSTRATIVE[level] + ' · colonna "Totale periodo" = somma sul periodo selezionato';
 
     var headRow = document.getElementById('mainHeadRow');
     Array.prototype.slice.call(headRow.querySelectorAll('.date-col, .total-col')).forEach(function (th) { th.remove(); });
@@ -696,6 +728,74 @@
     headRow.appendChild(thTotal);
 
     var codes = DASH.country === 'ALL' ? countryCodes : [DASH.country];
+
+    if (isRatio && metric.unavailable) {
+      document.getElementById('mainBody').innerHTML = '<tr><td class="name-col">n.d.</td><td colspan="' + (buckets.length + 1) + '">In attesa che lo script Google Ads esporti il valore di conversione.</td></tr>';
+      document.getElementById('tableCount').textContent = 'Dato non ancora disponibile';
+      return;
+    }
+
+    if (isRatio) {
+      // ROAS: niente media di rapporti giornalieri - si sommano numeratore (fatturato attribuito)
+      // e denominatore (spesa) a ogni livello di aggregazione, e si divide solo alla fine.
+      var numIdx = metric.numIdx, denIdx = metric.denIdx;
+      var visibleCodesR = codes.filter(function (code) {
+        return (byCountry[code] || []).some(function (r) { return r[0] >= DASH.start && r[0] <= DASH.end && r[denIdx] !== 0; });
+      });
+
+      var partsByBucketPerCountry = {};
+      visibleCodesR.forEach(function (code) {
+        var byBucket = {};
+        (byCountry[code] || []).forEach(function (r) {
+          if (r[0] < DASH.start || r[0] > DASH.end) return;
+          var k = bucketKeyFor(r[0], level);
+          if (!byBucket[k]) byBucket[k] = { num: 0, den: 0 };
+          byBucket[k].num += r[numIdx];
+          byBucket[k].den += r[denIdx];
+        });
+        partsByBucketPerCountry[code] = byBucket;
+      });
+
+      var totalPartsByBucket = {};
+      buckets.forEach(function (b) { totalPartsByBucket[b] = { num: 0, den: 0 }; });
+      visibleCodesR.forEach(function (code) {
+        buckets.forEach(function (b) {
+          var p = partsByBucketPerCountry[code][b];
+          if (p) { totalPartsByBucket[b].num += p.num; totalPartsByBucket[b].den += p.den; }
+        });
+      });
+
+      function ratioOf(p) { return p.den !== 0 ? p.num / p.den : null; }
+
+      var htmlR = '';
+      htmlR += '<tr class="row-total"><td class="name-col">Totale</td>';
+      var periodParts = { num: 0, den: 0 };
+      buckets.forEach(function (b) {
+        htmlR += cellHtmlRatio(ratioOf(totalPartsByBucket[b]));
+        periodParts.num += totalPartsByBucket[b].num;
+        periodParts.den += totalPartsByBucket[b].den;
+      });
+      htmlR += totalCellHtmlRatio(ratioOf(periodParts));
+      htmlR += '</tr>';
+
+      visibleCodesR.forEach(function (code) {
+        htmlR += '<tr class="row-country"><td class="name-col">' + countryName(code) + '</td>';
+        var rowParts = { num: 0, den: 0 };
+        buckets.forEach(function (b) {
+          var p = partsByBucketPerCountry[code][b] || { num: 0, den: 0 };
+          htmlR += cellHtmlRatio(ratioOf(p));
+          rowParts.num += p.num; rowParts.den += p.den;
+        });
+        htmlR += totalCellHtmlRatio(ratioOf(rowParts));
+        htmlR += '</tr>';
+      });
+
+      document.getElementById('mainBody').innerHTML = htmlR;
+      document.getElementById('tableCount').textContent = visibleCodesR.length + ' paesi · ' + buckets.length + ' ' + LEVEL_UNIT_PLURAL[level];
+      return;
+    }
+
+    var metricIdx = metric.idx;
     // Only show groups with at least one non-zero value in the visible range (keeps rows relevant to the period).
     // Order follows COUNTRY_ORDER (IT, DE_AT, ES, FR, OTHER) rather than the period's own totals, so rows don't reshuffle when the date range changes.
     var visibleCodes = codes.filter(function (code) {
@@ -830,7 +930,7 @@
 
   function computeBarChartData(codes, buckets, level) {
     var byBucket = {};
-    buckets.forEach(function (b) { byBucket[b] = { revenue: 0, meta: 0, google: 0, tiktok: 0, margin: 0 }; });
+    buckets.forEach(function (b) { byBucket[b] = { revenue: 0, meta: 0, google: 0, tiktok: 0, margin: 0, metaConv: 0, googleConv: 0, tiktokConv: 0 }; });
     codes.forEach(function (code) {
       (byCountry[code] || []).forEach(function (r) {
         if (r[0] < DASH.start || r[0] > DASH.end) return;
@@ -841,6 +941,9 @@
         byBucket[k].google += r[4];
         byBucket[k].tiktok += r[5];
         byBucket[k].margin += r[6];
+        byBucket[k].metaConv += r[7];
+        byBucket[k].googleConv += r[8];
+        byBucket[k].tiktokConv += r[9];
       });
     });
     return buckets.map(function (b) {
@@ -848,7 +951,10 @@
       var ads = e.meta + e.google + e.tiktok;
       var other = Math.max(0, e.revenue - ads - e.margin);
       var mer = ads > 0 ? e.revenue / ads : null;
-      return { bucket: b, revenue: e.revenue, meta: e.meta, google: e.google, tiktok: e.tiktok, ads: ads, margin: e.margin, other: other, mer: mer };
+      var roasMeta = e.meta > 0 ? e.metaConv / e.meta : null;
+      var roasGoogle = e.google > 0 ? e.googleConv / e.google : null;
+      var roasTiktok = e.tiktok > 0 ? e.tiktokConv / e.tiktok : null;
+      return { bucket: b, revenue: e.revenue, meta: e.meta, google: e.google, tiktok: e.tiktok, ads: ads, margin: e.margin, other: other, mer: mer, roasMeta: roasMeta, roasGoogle: roasGoogle, roasTiktok: roasTiktok };
     });
   }
 
@@ -922,7 +1028,8 @@
 
       var tip = {
         group: groupLabel, label: label, revenue: d.revenue, meta: d.meta, google: d.google,
-        tiktok: d.tiktok, margin: d.margin, other: d.other, mer: d.mer
+        tiktok: d.tiktok, margin: d.margin, other: d.other, mer: d.mer,
+        roasMeta: d.roasMeta, roasGoogle: d.roasGoogle, roasTiktok: d.roasTiktok
       };
       hoverCols += '<rect class="hover-col" x="' + (x - gap / 2).toFixed(1) + '" y="' + padT + '" width="' + (barW + gap).toFixed(1) + '" height="' + plotH + '" fill="transparent" pointer-events="all" data-tip="' + JSON.stringify(tip).replace(/"/g, '&quot;') + '"></rect>';
     });
@@ -975,6 +1082,9 @@
         row('var(--ch-meta)', 'Meta Ads', fmtEUR(tip.meta)) +
         row('var(--ch-google)', 'Google Ads', fmtEUR(tip.google)) +
         row('var(--ch-tiktok)', 'TikTok Ads', fmtEUR(tip.tiktok)) +
+        row('var(--ch-meta)', 'ROAS Meta', fmtRoas(tip.roasMeta)) +
+        row('var(--ch-google)', 'ROAS Google', 'n.d.') +
+        row('var(--ch-tiktok)', 'ROAS TikTok', fmtRoas(tip.roasTiktok)) +
         row('var(--series-other)', 'Altri costi', fmtEUR(tip.other)) +
         row('var(--series-margin)', 'Margine di contribuzione', fmtEUR(tip.margin)) +
         row('var(--series-mer)', 'MER', tip.mer !== null ? tip.mer.toFixed(2) + 'x' : '—');
