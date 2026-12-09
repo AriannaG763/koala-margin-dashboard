@@ -39,9 +39,10 @@ async function getPage(startDate, endDate, page) {
     dimensions: JSON.stringify(['stat_time_day', 'country_code']),
     // Purchase value (total_complete_payment_rate, confirmed in TikTok's official "Supported metrics
     // for country_code" reference) is NOT in the metric list allowed together with the country_code
-    // dimension - only count/cost/rate are. So this call stays spend-only; revenue is always 0 here
-    // (see the ROAS TikTok "unavailable" note in the dashboard template).
-    metrics: JSON.stringify(['spend']),
+    // dimension - only count/cost/rate are. So revenue stays 0 (see the ROAS TikTok "unavailable"
+    // note in the dashboard template); complete_payment (purchase count) IS allowed per country
+    // though, and is used for CAC TikTok.
+    metrics: JSON.stringify(['spend', 'complete_payment']),
     start_date: startDate,
     end_date: endDate,
     page: String(page),
@@ -61,7 +62,7 @@ async function getPage(startDate, endDate, page) {
 async function main() {
   if (!TOKEN) throw new Error('TIKTOK_ACCESS_TOKEN is not set');
   // Row: [date (YYYY-MM-DD), country code ('unknown' when TikTok can't attribute it), spend,
-  // revenue (purchase value TikTok attributes to the campaign)]
+  // revenue (always 0, see the metrics comment above), purchases (completed payments count)]
   const rows = [];
   for (const [chunkStart, chunkEnd] of dateChunks(START_DATE, TODAY_ROME, MAX_SPAN_DAYS)) {
     let page = 1;
@@ -72,7 +73,7 @@ async function main() {
         const date = item.dimensions.stat_time_day.slice(0, 10);
         const code = item.dimensions.country_code;
         const country = code && code !== 'None' ? code : 'unknown';
-        rows.push([date, country, Number(item.metrics.spend), 0]);
+        rows.push([date, country, Number(item.metrics.spend), 0, Number(item.metrics.complete_payment) || 0]);
       }
       totalPage = data.page_info.total_page;
       page++;
