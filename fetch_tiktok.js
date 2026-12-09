@@ -37,7 +37,11 @@ async function getPage(startDate, endDate, page) {
     report_type: 'AUDIENCE',
     data_level: 'AUCTION_ADVERTISER',
     dimensions: JSON.stringify(['stat_time_day', 'country_code']),
-    metrics: JSON.stringify(['spend']),
+    // total_complete_payment_rate is misleadingly named: despite "rate" it's the summed value of
+    // attributed purchases (confirmed against third-party API references, not official TikTok docs -
+    // if this turns out wrong the whole request errors and aggregate.js falls back to stale figures,
+    // it won't silently show a wrong number).
+    metrics: JSON.stringify(['spend', 'total_complete_payment_rate']),
     start_date: startDate,
     end_date: endDate,
     page: String(page),
@@ -56,7 +60,8 @@ async function getPage(startDate, endDate, page) {
 
 async function main() {
   if (!TOKEN) throw new Error('TIKTOK_ACCESS_TOKEN is not set');
-  // Row: [date (YYYY-MM-DD), country code ('unknown' when TikTok can't attribute it), spend]
+  // Row: [date (YYYY-MM-DD), country code ('unknown' when TikTok can't attribute it), spend,
+  // revenue (purchase value TikTok attributes to the campaign)]
   const rows = [];
   for (const [chunkStart, chunkEnd] of dateChunks(START_DATE, TODAY_ROME, MAX_SPAN_DAYS)) {
     let page = 1;
@@ -67,7 +72,7 @@ async function main() {
         const date = item.dimensions.stat_time_day.slice(0, 10);
         const code = item.dimensions.country_code;
         const country = code && code !== 'None' ? code : 'unknown';
-        rows.push([date, country, Number(item.metrics.spend)]);
+        rows.push([date, country, Number(item.metrics.spend), Number(item.metrics.total_complete_payment_rate) || 0]);
       }
       totalPage = data.page_info.total_page;
       page++;
