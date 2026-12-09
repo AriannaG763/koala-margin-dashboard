@@ -4,11 +4,10 @@
 // Purchase count (complete_payment) is fetched separately via report_type=BASIC: that's the report
 // type TikTok's own "Supported metrics for country_code" reference covers, and AUDIENCE rejects
 // complete_payment outright (error 40002).
-// KNOWN DISCREPANCY (under investigation): spend for at least one day/country (FR, 2026-12-04) reads
-// 40.31 here vs 18.17 in TikTok Ads Manager's own UI - confirmed present even before BASIC was ever
-// tried, so it's not a report_type artifact. DEBUG_DATE below temporarily dumps the raw API item(s)
-// for one day so the cause (duplicate rows? a second ad account under the same advertiser_id?
-// currency?) can be found; remove once resolved.
+// KNOWN DISCREPANCY: spend for FR on 2026-12-04 is 40.31 here (confirmed as a single, unambiguous
+// API row at the whole-account level, both via AUDIENCE and BASIC) vs 18.17 reported from TikTok Ads
+// Manager's UI - likely a scope difference (whole account vs a single campaign/view) rather than a
+// fetch bug; see the conversation this was raised in before changing this again.
 // The API caps any single request using stat_time_day to a 30-day span, so each report is fetched in
 // 30-day chunks.
 // Run: TIKTOK_ACCESS_TOKEN=... node fetch_tiktok.js <out_json>
@@ -22,8 +21,6 @@ const START_DATE = '2026-01-01';
 const MAX_SPAN_DAYS = 30;
 
 const TODAY_ROME = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Rome', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
-const DEBUG_DATE = '2026-12-04';
-const DEBUG_COUNTRY = 'FR';
 
 function addDays(iso, n) {
   const d = new Date(iso + 'T00:00:00Z');
@@ -77,10 +74,6 @@ async function fetchAll(reportType, metrics) {
         const date = item.dimensions.stat_time_day.slice(0, 10);
         const code = item.dimensions.country_code;
         const country = code && code !== 'None' ? code : 'unknown';
-        if (date === DEBUG_DATE && country === DEBUG_COUNTRY) {
-          console.log('DEBUG raw item', reportType, JSON.stringify(item));
-          if (out.has(date + '|' + country)) console.log('DEBUG duplicate key seen, previous value:', JSON.stringify(out.get(date + '|' + country)));
-        }
         out.set(date + '|' + country, item.metrics);
       }
       totalPage = data.page_info.total_page;
