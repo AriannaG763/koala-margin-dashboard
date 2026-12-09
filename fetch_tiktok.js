@@ -1,11 +1,15 @@
-// Fetches daily TikTok Ads spend (+ purchase count) by country from the Marketing API's Basic
-// Report (report_type=BASIC, data_level=AUCTION_ADVERTISER, dimensions=[stat_time_day,country_code]).
-// Switched from report_type=AUDIENCE: that report type rejects complete_payment (error 40002,
-// confirmed against the live API) even though TikTok's own "Supported metrics for country_code"
-// reference lists it as valid - that reference is specifically for Basic Reports, not Audience
-// Reports, and the two report types don't support the same metric set for this dimension.
-// The API caps any single request using stat_time_day to a 30-day span, so the full range is
-// fetched in 30-day chunks.
+// Fetches daily TikTok Ads spend by country from the Marketing API's Audience Report
+// (report_type=AUDIENCE, data_level=AUCTION_ADVERTISER, dimensions=[stat_time_day,country_code]),
+// mirroring fetch_meta.js's approach for Meta - this is the report type confirmed (against real
+// Ads Manager figures) to return correct spend; report_type=BASIC was tried for a moment and
+// returned roughly 2x the real spend for the same day/country (e.g. FR 2026-12-04: 40.31 vs the
+// real 18.17), so spend must stay on AUDIENCE.
+// Purchase count (complete_payment) is fetched separately via report_type=BASIC: that's the report
+// type TikTok's own "Supported metrics for country_code" reference covers, and AUDIENCE rejects
+// complete_payment outright (error 40002). The two report types' purchase counts were cross-checked
+// against Ads Manager (FR 2026-12-04: 1 - matched), so only spend was BASIC-contaminated, not counts.
+// The API caps any single request using stat_time_day to a 30-day span, so each report is fetched in
+// 30-day chunks.
 // Run: TIKTOK_ACCESS_TOKEN=... node fetch_tiktok.js <out_json>
 const fs = require('fs');
 
@@ -35,18 +39,13 @@ function dateChunks(start, end, spanDays) {
   return chunks;
 }
 
-async function getPage(startDate, endDate, page) {
+async function getPage(reportType, metrics, startDate, endDate, page) {
   const params = new URLSearchParams({
     advertiser_id: ADVERTISER_ID,
-    report_type: 'BASIC',
+    report_type: reportType,
     data_level: 'AUCTION_ADVERTISER',
     dimensions: JSON.stringify(['stat_time_day', 'country_code']),
-    // Purchase value (total_complete_payment_rate, confirmed in TikTok's official "Supported metrics
-    // for country_code" reference) is NOT in the metric list allowed together with the country_code
-    // dimension - only count/cost/rate are. So revenue stays 0 (see the ROAS TikTok "unavailable"
-    // note in the dashboard template); complete_payment (purchase count) IS allowed per country
-    // though, and is used for CAC TikTok.
-    metrics: JSON.stringify(['spend', 'complete_payment']),
+    metrics: JSON.stringify(metrics),
     start_date: startDate,
     end_date: endDate,
     page: String(page),
@@ -63,26 +62,43 @@ async function getPage(startDate, endDate, page) {
   }
 }
 
-async function main() {
-  if (!TOKEN) throw new Error('TIKTOK_ACCESS_TOKEN is not set');
-  // Row: [date (YYYY-MM-DD), country code ('unknown' when TikTok can't attribute it), spend,
-  // revenue (always 0, see the metrics comment above), purchases (completed payments count)]
-  const rows = [];
+// Fetches one metric set across the whole date range (in 30-day chunks), keyed by "date|country".
+async function fetchAll(reportType, metrics) {
+  const out = new Map();
   for (const [chunkStart, chunkEnd] of dateChunks(START_DATE, TODAY_ROME, MAX_SPAN_DAYS)) {
     let page = 1;
     let totalPage = 1;
     do {
-      const data = await getPage(chunkStart, chunkEnd, page);
+      const data = await getPage(reportType, metrics, chunkStart, chunkEnd, page);
       for (const item of data.list) {
         const date = item.dimensions.stat_time_day.slice(0, 10);
         const code = item.dimensions.country_code;
         const country = code && code !== 'None' ? code : 'unknown';
-        rows.push([date, country, Number(item.metrics.spend), 0, Number(item.metrics.complete_payment) || 0]);
+        out.set(date + '|' + country, item.metrics);
       }
       totalPage = data.page_info.total_page;
       page++;
     } while (page <= totalPage);
   }
+  return out;
+}
+
+async function main() {
+  if (!TOKEN) throw new Error('TIKTOK_ACCESS_TOKEN is not set');
+  const spendByKey = await fetchAll('AUDIENCE', ['spend']);
+  const purchasesByKey = await fetchAll('BASIC', ['complete_payment']);
+
+  const allKeys = new Set([...spendByKey.keys(), ...purchasesByKey.keys()]);
+  // Row: [date (YYYY-MM-DD), country code ('unknown' when TikTok can't attribute it), spend,
+  // revenue (always 0 - TikTok's API doesn't expose purchase value per country), purchases
+  // (completed payments count, fetched separately - see the header comment above)]
+  const rows = [];
+  allKeys.forEach((key) => {
+    const [date, country] = key.split('|');
+    const spend = Number((spendByKey.get(key) || {}).spend) || 0;
+    const purchases = Number((purchasesByKey.get(key) || {}).complete_payment) || 0;
+    rows.push([date, country, spend, 0, purchases]);
+  });
   if (rows.length === 0) throw new Error('TikTok API returned no rows');
   fs.writeFileSync(outPath, JSON.stringify(rows));
   const dates = rows.map((r) => r[0]).sort();
