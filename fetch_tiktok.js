@@ -62,6 +62,9 @@ async function getPage(reportType, metrics, startDate, endDate, page) {
   }
 }
 
+// TEMP DEBUG: investigating why 2026-12-10 shows 0 TikTok spend on the dashboard.
+const DEBUG_DATE = '2026-12-10';
+
 // Fetches one metric set across the whole date range (in 30-day chunks), keyed by "date|country".
 async function fetchAll(reportType, metrics) {
   const out = new Map();
@@ -70,6 +73,10 @@ async function fetchAll(reportType, metrics) {
     let totalPage = 1;
     do {
       const data = await getPage(reportType, metrics, chunkStart, chunkEnd, page);
+      if (chunkStart <= DEBUG_DATE && DEBUG_DATE <= chunkEnd) {
+        const debugItems = data.list.filter((item) => item.dimensions.stat_time_day.slice(0, 10) === DEBUG_DATE);
+        console.log('DEBUG', reportType, JSON.stringify(metrics), 'chunk', chunkStart, chunkEnd, 'page', page, 'items for', DEBUG_DATE, ':', JSON.stringify(debugItems));
+      }
       for (const item of data.list) {
         const date = item.dimensions.stat_time_day.slice(0, 10);
         const code = item.dimensions.country_code;
