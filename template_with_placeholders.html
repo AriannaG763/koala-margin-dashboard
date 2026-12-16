@@ -151,7 +151,8 @@
   .metric-btn.active { background: var(--surface); color: var(--ink); box-shadow: var(--shadow); }
 
   .pie-grid { display: flex; gap: 12px; flex-wrap: wrap; }
-  .pie-card { flex: 1; min-width: 166px; display: flex; align-items: center; gap: 8px; }
+  .pie-card { flex: 1; min-width: 150px; display: flex; align-items: center; gap: 8px; }
+  .pie-card-ratio { flex: 0 0 96px; min-width: 96px; }
   .pie-card .pie-svg-wrap { flex: none; }
   .pie-card svg { display: block; }
   .pie-card-body { flex: 1; min-width: 0; }
@@ -335,7 +336,7 @@
       </div>
       <div class="pie-card pie-card-ratio">
         <div class="pie-card-body">
-          <div class="pie-card-title">Margine di contribuzione / Revenue</div>
+          <div class="pie-card-title">CM/Revenue</div>
           <div id="legendMarginRatio"></div>
         </div>
       </div>
