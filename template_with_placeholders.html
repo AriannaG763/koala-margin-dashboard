@@ -156,6 +156,7 @@
   .pie-card svg { display: block; }
   .pie-card-body { flex: 1; min-width: 0; }
   .pie-card-title { font-size: 9px; font-weight: 700; color: var(--ink-2); text-transform: uppercase; letter-spacing: 0.03em; margin-bottom: 6px; }
+  .pie-card-ratio .pie-card-body { padding-left: 2px; }
   .legend-row { display: flex; align-items: center; gap: 6px; font-size: 10px; padding: 2px 0; }
   .legend-swatch { width: 7px; height: 7px; border-radius: 2px; flex: none; }
   .legend-name { flex: 1; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -330,6 +331,12 @@
         <div class="pie-card-body">
           <div class="pie-card-title">Margine di contribuzione</div>
           <div id="legendMargin"></div>
+        </div>
+      </div>
+      <div class="pie-card pie-card-ratio">
+        <div class="pie-card-body">
+          <div class="pie-card-title">Margine di contribuzione / Revenue</div>
+          <div id="legendMarginRatio"></div>
         </div>
       </div>
     </div>
@@ -916,6 +923,26 @@
     renderDonut('pieBudgetGoogle', 'legendBudgetGoogle', METRICS.budgetGoogle.idx);
     renderDonut('pieBudgetTikTok', 'legendBudgetTikTok', METRICS.budgetTikTok.idx);
     renderDonut('pieMargin', 'legendMargin', METRICS.margin.idx);
+    renderMarginRatio('legendMarginRatio');
+  }
+
+  // Margine di contribuzione / Revenue per paese: un rapporto per paese, non una quota del totale,
+  // quindi niente donut (le percentuali non sommano a 100%) ma solo la lista valori.
+  function renderMarginRatio(legendElId) {
+    var revenueTotals = computeBucketTotals(METRICS.revenue.idx);
+    var marginTotals = computeBucketTotals(METRICS.margin.idx);
+    var entries = countryCodes.map(function (code) {
+      return { code: code, label: LEGEND_LABELS[code] || countryName(code), revenue: revenueTotals[code], margin: marginTotals[code] };
+    });
+    var legendHtml = entries.map(function (e) {
+      var pct = e.revenue > 0 ? Math.round(e.margin / e.revenue * 100) + '%' : '—';
+      return '<div class="legend-row">' +
+        '<span class="legend-swatch" style="background:' + COUNTRY_COLORS[e.code] + '"></span>' +
+        '<span class="legend-name">' + e.label + '</span>' +
+        '<span class="legend-value' + (e.margin < 0 ? ' neg' : '') + '">' + pct + '</span>' +
+        '</div>';
+    }).join('');
+    document.getElementById(legendElId).innerHTML = legendHtml || '<div class="pie-empty">Nessun dato nel periodo</div>';
   }
 
   function renderRevenueBarChart() {
