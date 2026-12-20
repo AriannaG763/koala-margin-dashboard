@@ -249,25 +249,38 @@ allKeys.forEach((k) => {
 daily.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0));
 
 // ---------- Freshness: a source skipped its refresh if it has nothing for yesterday ----------
-// (no 2026 day so far has had zero affiliate orders, so an empty yesterday there means a skipped refresh too).
+// Shopify/Meta/Google/TikTok always write at least a zero-cost row once their fetch runs, so "last"
+// reliably signals whether the refresh happened - these are the only sources allowed to drag the
+// cutoff back. Influencer Affiliate is an order-level log with no guaranteed row on a quiet day (a
+// day can genuinely have zero affiliate orders, as 2026-12-19 did), so it must never truncate every
+// other source's data just because it had nothing to log.
 // TikTok Ads only started running in late October 2026, so its own "last" is still meaningful for
 // freshness (most recent day with data) even though it has no rows before then.
 // The report stops at the last day every source has, so a missing source never shows up as zero cost.
-const sources = [
+const CUTOFF_SOURCES = [
   { name: 'Shopify', last: salesLast },
   { name: 'Meta Ads', last: metaLast, error: metaError },
   { name: 'Google Ads', last: googleAdsLast },
   { name: 'TikTok Ads', last: tiktokLast, error: tiktokError },
-  { name: 'Influencer Affiliate', last: affiliateLast },
 ];
-const cutoff = sources.reduce((min, s) => (s.last < min ? s.last : min), YESTERDAY_ROME);
+const sources = CUTOFF_SOURCES.concat([{ name: 'Influencer Affiliate', last: affiliateLast }]);
+const cutoff = CUTOFF_SOURCES.reduce((min, s) => (s.last < min ? s.last : min), YESTERDAY_ROME);
 if (cutoff < START_DATE) throw new Error('A source has no data at all: ' + JSON.stringify(sources));
 const checkedAt = TODAY_ROME + ' ' + new Intl.DateTimeFormat('it-IT', { timeZone: 'Europe/Rome', hour: '2-digit', minute: '2-digit' }).format(new Date());
+// Affiliate orders are sparse enough that a single quiet day is normal; only flag it once the gap
+// grows past a few days, which is a much stronger signal of a broken sheet export than of zero orders.
+const AFFILIATE_STALE_GRACE_DAYS = 3;
+const affiliateStaleFloor = addDays(YESTERDAY_ROME, -AFFILIATE_STALE_GRACE_DAYS);
 const status = {
   checkedAt,
   expected: YESTERDAY_ROME,
   cutoff,
-  sources: sources.map((s) => ({ name: s.name, last: s.last, ok: s.last >= YESTERDAY_ROME, error: s.error || null })),
+  sources: sources.map((s) => ({
+    name: s.name,
+    last: s.last,
+    ok: s.name === 'Influencer Affiliate' ? s.last >= affiliateStaleFloor : s.last >= YESTERDAY_ROME,
+    error: s.error || null,
+  })),
 };
 const shown = daily.filter((r) => r[0] <= cutoff);
 
