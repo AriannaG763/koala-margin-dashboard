@@ -434,6 +434,12 @@
           '<div class="status-state">✓ Aggiornato</div>' +
           '<div class="status-detail">Dati fino al ' + fmtItDate(s.last) + '<br>Controllato il ' + checkedText + '</div></div>';
       }
+      if (s.name === 'Influencer Affiliate') {
+        return '<div class="status-card stale"><div class="status-name">' + s.name + '</div>' +
+          '<div class="status-state">✗ Nessun ordine da giorni</div>' +
+          '<div class="status-detail">Ultimo ordine affiliate: ' + fmtItDate(s.last) + ' (atteso ' + fmtItDate(STATUS.expected) + ').<br>' +
+          'Non influisce sul resto del report: se è passato molto tempo controlla che il foglio si aggiorni ancora.</div></div>';
+      }
       return '<div class="status-card stale"><div class="status-name">' + s.name + '</div>' +
         '<div class="status-state">✗ Aggiornamento saltato</div>' +
         '<div class="status-detail">' + (s.error ? 'Errore nella lettura delle API. ' : '') +
